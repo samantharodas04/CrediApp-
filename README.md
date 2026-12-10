@@ -36,3 +36,7 @@ The backend processes application operations and connects to SQL Server to store
 ## Project Objective
 
 To develop a technological solution that simplifies business management, facilitates the tracking of sales and credit transactions, and helps merchants maintain better control over their daily operations.
+
+## Project Repository
+
+[View CrediApp on GitHub](https://github.com/samantharodas04/CrediApp-/tree/main)

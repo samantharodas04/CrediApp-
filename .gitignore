@@ -15,6 +15,11 @@ bin/
 obj/
 appsettings.Local.json
 
+# Configuración local y credenciales
+CreditosApi/appsettings.Development.json
+CreditosApi/appsettings.json
+.env
+.env.*
 
 # IntelliJ related
 *.iml

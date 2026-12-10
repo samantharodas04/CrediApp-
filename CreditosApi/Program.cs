@@ -229,8 +229,6 @@ builder.Services.AddSwaggerGen(options =>
 
 builder.Services.AddHttpClient<NotificacionesService>();
 
-builder.Services.AddScoped<NotificacionesService>();
-
 // ======================================================
 // SERVICIO EN SEGUNDO PLANO - RECORDATORIOS
 // ======================================================
@@ -278,3 +276,4 @@ app.MapControllers();
 // ======================================================
 
 app.Run();
+

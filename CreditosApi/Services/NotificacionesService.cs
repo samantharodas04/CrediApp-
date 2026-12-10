@@ -1,9 +1,12 @@
+
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using CreditosApi.Data;
 
@@ -14,26 +17,33 @@ namespace CreditosApi.Services
         private readonly AppDbContext _context;
         private readonly HttpClient _http;
         private readonly ILogger<NotificacionesService> _logger;
+        private readonly string _apiKey;
 
-        // ⚠ Tus credenciales de OneSignal
-        private const string ONE_SIGNAL_APP_ID = "0f89ee35-077f-4411-a0b3-ad2ae2ff1997";
-        private const string ONE_SIGNAL_REST_API_KEY = "***REMOVED***
+        private const string ONE_SIGNAL_APP_ID =
+            "0f89ee35-077f-4411-a0b3-ad2ae2ff1997";
 
         public NotificacionesService(
             AppDbContext context,
             HttpClient http,
-            ILogger<NotificacionesService> logger)
+            ILogger<NotificacionesService> logger,
+            IConfiguration configuration)
         {
             _context = context;
             _http = http;
             _logger = logger;
 
-            _http.DefaultRequestHeaders.Authorization =
-            new System.Net.Http.Headers.AuthenticationHeaderValue(
-                "Key", ONE_SIGNAL_REST_API_KEY);
-                }
+            _apiKey = configuration["OneSignal:ApiKey"]
+                ?? throw new InvalidOperationException(
+                    "OneSignal API Key no configurada.");
 
-        private async Task EnviarNotificacionUsuario(int usuarioId, string? mensaje)
+            _http.DefaultRequestHeaders.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue(
+                    "Key", _apiKey);
+        }
+
+        private async Task EnviarNotificacionUsuario(
+            int usuarioId,
+            string? mensaje)
         {
             var playerId = await _context.UsuarioNotificaciones
                 .Where(x => x.UsuarioId == usuarioId)
@@ -43,7 +53,8 @@ namespace CreditosApi.Services
 
             if (string.IsNullOrWhiteSpace(playerId))
             {
-                _logger.LogInformation($"Usuario {usuarioId} sin playerId, no se notifica.");
+                _logger.LogInformation(
+                    $"Usuario {usuarioId} sin playerId, no se notifica.");
                 return;
             }
 
@@ -69,19 +80,27 @@ namespace CreditosApi.Services
                 ttl = 3600
             };
 
-            try { _logger.LogInformation("OneSignal payload: {payload}", System.Text.Json.JsonSerializer.Serialize(body)); } catch { }
+            var resp = await _http.PostAsJsonAsync(
+                "https://api.onesignal.com/notifications",
+                body);
 
-            var resp = await _http.PostAsJsonAsync("https://api.onesignal.com/notifications", body);
             var txt = await resp.Content.ReadAsStringAsync();
 
-            _logger.LogInformation($"Notif usuario {usuarioId}: status {resp.StatusCode}, resp {txt}");
+            _logger.LogInformation(
+                $"Notif usuario {usuarioId}: status {resp.StatusCode}, resp {txt}");
+
+            if (!resp.IsSuccessStatusCode)
+            {
+                _logger.LogWarning(
+                    "OneSignal devolvió un error al enviar la notificación.");
+            }
         }
 
         private async Task ProcesarUsuario(int usuarioId)
         {
             var hoy = DateTime.Now.Date;
 
-            // 🔹 Obtener nombre del usuario
+            // Obtener nombre del usuario
             var usuario = await _context.Usuarios
                 .AsNoTracking()
                 .Where(u => u.Id == usuarioId)
@@ -92,9 +111,11 @@ namespace CreditosApi.Services
                 ? $"{usuario.Nombre} {usuario.Apellido}".Trim()
                 : $"Usuario {usuarioId}";
 
-            // 🔹 Deudas vencidas (fecha límite antes de hoy y saldo > 0)
+            // Obtener deudas vencidas con saldo pendiente
             var deudasVencidas = await _context.Deudas
-                .Where(d => d.UsuarioId == usuarioId && d.FechaLimite < hoy)
+                .Where(d =>
+                    d.UsuarioId == usuarioId &&
+                    d.FechaLimite < hoy)
                 .GroupJoin(
                     _context.Pagos,
                     d => d.Id,
@@ -116,11 +137,12 @@ namespace CreditosApi.Services
 
             if (totalVencidas <= 0)
             {
-                _logger.LogInformation($"Usuario {usuarioId} no tiene deudas vencidas. No se envía push.");
+                _logger.LogInformation(
+                    $"Usuario {usuarioId} no tiene deudas vencidas. No se envía push.");
                 return;
             }
 
-            // 🔹 Mensaje personalizado con el nombre
+            // Enviar mensaje personalizado
             await EnviarNotificacionUsuario(
                 usuarioId,
                 $"{nombreUsuario}, tienes {totalVencidas} deudas vencidas. ¡No olvides cobrar hoy! 💸"
@@ -129,7 +151,8 @@ namespace CreditosApi.Services
 
         public async Task EjecutarRecordatoriosGlobales()
         {
-            _logger.LogInformation("⏰ EjecutarRecordatoriosGlobales corriendo...");
+            _logger.LogInformation(
+                "EjecutarRecordatoriosGlobales corriendo...");
 
             var usuariosConNotificaciones = await _context.UsuarioNotificaciones
                 .Select(un => un.UsuarioId)
@@ -144,7 +167,9 @@ namespace CreditosApi.Services
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, $"Error procesando usuario {uid}");
+                    _logger.LogError(
+                        ex,
+                        $"Error procesando usuario {uid}");
                 }
             }
         }
